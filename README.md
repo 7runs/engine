@@ -63,6 +63,6 @@ If you are an individual working alone on your own project, you can download, bu
 
 [Third-party dependency notices](THIRD_PARTY_NOTICES.md)
 
-## Organization license checks in the account sandbox
+## Connect an organization account
 
-After building, run `node dist/index.js login --sandbox` and pair this installation to your organization in the browser. Use `node dist/index.js account` to check the workspace. The connected CLI checks the organization license before each run and every five minutes during a run. A full refund revokes access. If the licensing service is unreachable, the CLI stops the run ten minutes after the last successful check. Canceling renewal keeps coverage through the paid term.
+After building, run `node dist/index.js login`. Sign in at the address printed by the CLI, select your organization, and enter the pairing code. For a sandbox account, use `node dist/index.js login --sandbox`. Use `node dist/index.js account` to check the workspace. The connected CLI checks the organization license before each run and every five minutes during a run. A full refund revokes access. If the licensing service is unreachable, the CLI stops the run ten minutes after the last successful check. Canceling renewal keeps coverage through the paid term.
