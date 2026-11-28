@@ -16,7 +16,7 @@ import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
  * the caller's typed layer error. API keys/credentials come from the
  * environment only — never from suite or config files.
  */
-export type SingleShotTransport = (prompt: string, model: string) => Promise<string>;
+export type SingleShotTransport = (prompt: string, model: string, signal?: AbortSignal) => Promise<string>;
 
 /**
  * Shared single-shot Messages API transport used by the judge and `gen`.
@@ -34,14 +34,14 @@ export function createAnthropicTransport(
     // e.g. no ANTHROPIC_API_KEY in the environment — a clear, typed infra error.
     throw wrapError((err as Error).message);
   }
-  return async (prompt, model) => {
+  return async (prompt, model, signal) => {
     let response: Anthropic.Message;
     try {
       response = await client.messages.create({
         model,
         max_tokens: 8192,
         messages: [{ role: 'user', content: prompt }],
-      });
+      }, ...(signal ? [{signal}] : []));
     } catch (err) {
       // Anything that prevents getting a response — API errors, connection
       // failures, missing credentials — is an infra failure of this layer.
@@ -80,13 +80,18 @@ const AGENT_TRANSPORT_SYSTEM_PROMPT =
 export function createClaudeAgentTransport(
   wrapError: (message: string) => Error,
 ): SingleShotTransport {
-  return async (prompt, model) => {
+  return async (prompt, model, signal) => {
+    signal?.throwIfAborted();
+    const abortController = new AbortController();
+    const stop = () => abortController.abort();
+    signal?.addEventListener('abort', stop, { once: true });
     let result: SDKResultMessage | null = null;
     try {
       const q = query({
         prompt,
         options: {
           model,
+          abortController,
           systemPrompt: AGENT_TRANSPORT_SYSTEM_PROMPT,
           allowedTools: [],
           maxTurns: 1,
@@ -101,6 +106,8 @@ export function createClaudeAgentTransport(
       }
     } catch (err) {
       throw wrapError(`Agent SDK call failed (${model}): ${(err as Error).message}`);
+    } finally {
+      signal?.removeEventListener('abort', stop);
     }
     if (result === null) {
       throw wrapError(`Agent SDK call (${model}) ended without a result`);

@@ -27,6 +27,7 @@ export interface AdapterInput {
 
 /** Per-invocation context. */
 export interface InvokeContext {
+  signal?: AbortSignal;
   /** Absolute path to a fresh working directory for this single invocation. */
   sandbox: string;
   /** Hard wall-clock timeout for this invocation, in milliseconds. */

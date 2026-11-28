@@ -15,6 +15,7 @@ import { reportCommand } from './cli/report.js';
 import { compareCommand } from './cli/compare.js';
 import { initCommand } from './cli/init.js';
 import { genCommand } from './cli/gen.js';
+import { accountStatus, login, logout, withAccountRun } from './cli/account.js';
 import { observeTechnicalRun } from './cli/technical-stats.js';
 import type { GlobalOptions } from './cli/output.js';
 
@@ -94,8 +95,25 @@ program
   .action(async (suitePath: string, opts, command: Command) => {
     const global = globalOptions(command.parent as Command);
     await guard(global, () => observeTechnicalRun(pkg.version, startEvaluation =>
-      runCommand(suitePath, opts, global, pkg.version, startEvaluation)));
+      withAccountRun((authorize, signal) => runCommand(suitePath, opts, global, pkg.version, startEvaluation, authorize, signal))));
   });
+
+program
+  .command('login')
+  .description('connect this CLI to a 7runs account and workspace')
+  .option('--sandbox', 'connect to the online account sandbox')
+  .action((opts, command: Command) => guard(globalOptions(command.parent as Command),
+    () => login(opts.sandbox === true)));
+
+program
+  .command('account')
+  .description('show the connected sandbox account and workspace')
+  .action((_opts, command: Command) => guard(globalOptions(command.parent as Command), accountStatus));
+
+program
+  .command('logout')
+  .description('disconnect the sandbox account from this CLI')
+  .action((_opts, command: Command) => guard(globalOptions(command.parent as Command), logout));
 
 program
   .command('compare')

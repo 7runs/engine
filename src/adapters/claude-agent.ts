@@ -133,6 +133,9 @@ export class ClaudeAgentAdapter implements Adapter {
         : input.prompt;
 
     const abort = new AbortController();
+    ctx.signal?.throwIfAborted();
+    const stop = () => abort.abort();
+    ctx.signal?.addEventListener('abort', stop, { once: true });
     const timer = setTimeout(() => abort.abort(), ctx.timeoutMs);
     let timedOut = false;
     abort.signal.addEventListener('abort', () => {
@@ -183,6 +186,7 @@ export class ClaudeAgentAdapter implements Adapter {
         `claude-agent invocation failed for '${this.config.agent}': ${(err as Error).message}`,
       );
     } finally {
+      ctx.signal?.removeEventListener('abort', stop);
       clearTimeout(timer);
     }
 

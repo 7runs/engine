@@ -48,7 +48,7 @@ export interface RubricJudgment {
  * Transport abstraction: given a prompt, return the judge model's raw text.
  * Production uses the Anthropic SDK; tests inject a deterministic fake.
  */
-export type JudgeTransport = (prompt: string, model: string) => Promise<string>;
+export type JudgeTransport = (prompt: string, model: string, signal?: AbortSignal) => Promise<string>;
 
 /** Build the judge prompt. Exported so tests and audits can pin its exact shape. */
 export function buildJudgePrompt(rubric: string, taskPrompt: string, output: string): string {
@@ -106,12 +106,14 @@ export class Judge {
     rubric: string,
     taskPrompt: string,
     output: string,
+    signal?: AbortSignal,
   ): Promise<RubricJudgment> {
     const prompt = buildJudgePrompt(rubric, taskPrompt, output);
     // Two independent samples. Sequential (not Promise.all) to keep judge API
     // pressure low; correctness does not depend on ordering.
-    const first = parseJudgeResponse(await this.transport(prompt, this.model));
-    const second = parseJudgeResponse(await this.transport(prompt, this.model));
+    const first = parseJudgeResponse(await this.transport(prompt, this.model, ...(signal ? [signal] : [])));
+    signal?.throwIfAborted();
+    const second = parseJudgeResponse(await this.transport(prompt, this.model, ...(signal ? [signal] : [])));
     const verdict: RubricJudgment['verdict'] =
       first.verdict === second.verdict ? first.verdict : 'disputed';
     return {

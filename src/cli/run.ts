@@ -36,6 +36,8 @@ export async function runCommand(
   global: GlobalOptions,
   toolVersion: string,
   startEvaluation?: (adapter: AdapterConfig['type']) => void,
+  beforePrepare?: () => Promise<void>,
+  signal?: AbortSignal,
 ): Promise<void> {
   const repsFlag = opts.reps !== undefined ? parseFlagInt(opts.reps, '--reps') : undefined;
   const concurrencyFlag =
@@ -83,6 +85,8 @@ export async function runCommand(
     reps,
     concurrency,
     timeoutMs,
+    signal,
+    ...(beforePrepare !== undefined ? { beforePrepare } : {}),
     ...(judge !== undefined ? { judge } : {}),
     ...(opts.filter !== undefined ? { filter: opts.filter } : {}),
     ...(opts.label !== undefined ? { label: opts.label } : {}),

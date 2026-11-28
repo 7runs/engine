@@ -1,3 +1,4 @@
+import { killTree } from './kill-tree.js';
 import { accessSync, constants, statSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -93,6 +94,9 @@ export class CommandAdapter implements Adapter {
         detached: process.platform !== 'win32',
         stdio: ['pipe', 'pipe', 'pipe'],
       });
+      const stop = () => killTree(child.pid);
+      ctx.signal?.addEventListener('abort', stop, { once: true });
+      child.once('close', () => ctx.signal?.removeEventListener('abort', stop));
       const stdout: Buffer[] = [];
       const stderr: Buffer[] = [];
       let stdoutBytes = 0;
@@ -288,19 +292,6 @@ function findOnPath(executable: string, pathValue: string): string {
   throw new SuiteValidationError(
     `command adapter: executable '${executable}' was not found on the passed-through PATH`,
   );
-}
-
-function killTree(pid: number | undefined): void {
-  if (pid === undefined) return;
-  try {
-    if (process.platform === 'win32') {
-      spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true });
-    } else {
-      process.kill(-pid, 'SIGKILL');
-    }
-  } catch {
-    // The process may already have exited.
-  }
 }
 
 function stripFinalNewline(value: string): string {

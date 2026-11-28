@@ -62,3 +62,7 @@ For machine-readable output, add `--json`. To compare with a known-good run duri
 If you are an individual working alone on your own project, you can download, build and run the engine to test it for free, including when you sell the app or charge subscriptions. Use by or on behalf of an organization requires a separate license. That includes testing your employer’s or client organization’s agent even if you are the only developer. [Read the engine license](LICENSE.md) · [View the $999/year organization license and purchase availability](https://7runs.dev/#organization-license)
 
 [Third-party dependency notices](THIRD_PARTY_NOTICES.md)
+
+## Organization license checks in the account sandbox
+
+After building, run `node dist/index.js login --sandbox` and pair this installation to your organization in the browser. Use `node dist/index.js account` to check the workspace. The connected CLI checks the organization license before each run and every five minutes during a run. A full refund revokes access. If the licensing service is unreachable, the CLI stops the run ten minutes after the last successful check. Canceling renewal keeps coverage through the paid term.

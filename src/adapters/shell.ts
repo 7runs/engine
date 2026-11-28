@@ -1,3 +1,4 @@
+import { killTree } from './kill-tree.js';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { execa } from 'execa';
@@ -64,7 +65,10 @@ export class ShellAdapter implements Adapter {
 
     const command = resolveCommand(this.config.command, invocationCwd);
     const started = performance.now();
-    const result = await execa(command, args, options);
+    const child = execa(command, args, { ...options, detached: Boolean(ctx.signal) && process.platform !== 'win32' });
+    const stop = () => killTree(child.pid);
+    ctx.signal?.addEventListener('abort', stop, { once: true });
+    const result = await child.finally(() => ctx.signal?.removeEventListener('abort', stop));
     const durationMs = Math.round(performance.now() - started);
 
     // Spawn-level failure (ENOENT/EACCES/…): the process never started. This is

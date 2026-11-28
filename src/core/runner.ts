@@ -28,6 +28,8 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Keep only cases whose id equals, or whose tags include, this value. */
   filter?: string;
+  signal?: AbortSignal;
+  beforePrepare?: () => Promise<void>;
   label?: string;
   /** Injectable clock (defaults to the wall clock). */
   now?: () => Date;
@@ -107,6 +109,7 @@ export async function runSuite(
     );
   }
 
+  await options.beforePrepare?.();
   await adapter.prepare();
 
   const startedAt = now().toISOString();
@@ -124,6 +127,7 @@ export async function runSuite(
   const raws = new Array<RawRecord>(tasks.length);
 
   await mapPool(tasks, concurrency, async (task) => {
+    options.signal?.throwIfAborted();
     const { execution, raw } = await runOneExecution(
       task,
       suite,
@@ -133,11 +137,13 @@ export async function runSuite(
       now,
       monotonic,
       options.judge,
+      options.signal,
     );
     results[task.index] = execution;
     raws[task.index] = raw;
   });
 
+  options.signal?.throwIfAborted();
   const summary = summarize(cases.length, reps, results);
   const meta: RunMeta = {
     id: runId,
@@ -168,6 +174,7 @@ async function runOneExecution(
   now: () => Date,
   monotonic: () => number,
   judge?: Judge,
+  signal?: AbortSignal,
 ): Promise<{ execution: ExecutionResult; raw: RawRecord }> {
   const { testCase, rep } = task;
   const sandbox = mkdtempSync(path.join(tmpdir(), '7runs-'));
@@ -188,7 +195,7 @@ async function runOneExecution(
       caseId: testCase.id,
       runIndex: rep,
     };
-    const { result, infraRetries } = await invokeWithRetry(adapter, input, sandbox, timeoutMs);
+    const { result, infraRetries } = await invokeWithRetry(adapter, input, sandbox, timeoutMs, undefined, undefined, signal);
     const status = result.status;
 
     const ctx: MatcherContext = { sandbox, caseId: testCase.id };
@@ -201,6 +208,7 @@ async function runOneExecution(
             check.llm_rubric,
             testCase.input.prompt,
             result.output,
+            signal,
           );
           checks.push({
             matcher: 'llm_rubric',
@@ -300,11 +308,14 @@ export async function invokeWithRetry(
   timeoutMs: number,
   maxRetries: number = MAX_INFRA_RETRIES,
   sleep: (ms: number) => Promise<void> = defaultSleep,
+  signal?: AbortSignal,
 ): Promise<{ result: InvokeResult; infraRetries: number }> {
   let attempt = 0;
   for (;;) {
     try {
-      const result = await adapter.invoke(input, { sandbox, timeoutMs });
+      signal?.throwIfAborted();
+      const result = await adapter.invoke(input, { sandbox, timeoutMs, ...(signal ? {signal} : {}) });
+      signal?.throwIfAborted();
       if (result.status === 'infra_error') {
         if (attempt < maxRetries) {
           attempt++;
@@ -315,6 +326,7 @@ export async function invokeWithRetry(
       }
       return { result, infraRetries: attempt };
     } catch (err) {
+      signal?.throwIfAborted();
       if (err instanceof AdapterError && attempt < maxRetries) {
         attempt++;
         await sleep(attempt * 250);

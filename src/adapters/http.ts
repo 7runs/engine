@@ -51,7 +51,7 @@ export class HttpAdapter implements Adapter {
         method: this.config.method,
         headers: { 'content-type': 'application/json', ...this.resolvedHeaders },
         body,
-        signal: controller.signal,
+        signal: ctx.signal ? AbortSignal.any([ctx.signal, controller.signal]) : controller.signal,
       });
       const text = await readLimitedText(response, this.config.max_response_bytes);
       const durationMs = Math.round(performance.now() - started);

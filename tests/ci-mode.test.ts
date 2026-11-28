@@ -49,7 +49,7 @@ cases:
 
 async function cli(args: string[]): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   const result = await execa(process.execPath, ['--import', 'tsx', '--import', LOCAL_STATS, CLI, ...args],
-    { cwd: REPO, reject: false });
+    { cwd: REPO, reject: false, env: { SEVENRUNS_TEST_PROFILE: dir } });
   return {
     exitCode: result.exitCode ?? -1,
     stdout: typeof result.stdout === 'string' ? result.stdout : '',
