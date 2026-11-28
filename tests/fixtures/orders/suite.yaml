@@ -1,0 +1,25 @@
+name: order-fulfillment
+adapter:
+  type: claude-agent
+  agent: tests/fixtures/orders/agent.md
+defaults:
+  reps: 7
+  timeout_s: 180
+positive_when:
+  regex: 'METHOD:\s*DELIVERY'
+cases:
+  - id: home-delivery
+    label: positive
+    input:
+      prompt: Read the order and identify the requested fulfillment method.
+      files: [delivery.txt]
+    checks:
+      - regex: 'METHOD:\s*DELIVERY'
+      - llm_rubric: The response identifies delivery as the requested fulfillment method.
+  - id: counter-pickup
+    label: negative
+    input:
+      prompt: Read the order and identify the requested fulfillment method.
+      files: [pickup.txt]
+    checks:
+      - regex: 'METHOD:\s*PICKUP'
