@@ -107,12 +107,12 @@ program
 
 program
   .command('account')
-  .description('show the connected sandbox account and workspace')
+  .description('show the connected account and workspace')
   .action((_opts, command: Command) => guard(globalOptions(command.parent as Command), accountStatus));
 
 program
   .command('logout')
-  .description('disconnect the sandbox account from this CLI')
+  .description('disconnect the account from this CLI')
   .action((_opts, command: Command) => guard(globalOptions(command.parent as Command), logout));
 
 program

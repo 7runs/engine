@@ -58,3 +58,18 @@ it('expires exactly ten minutes after the last grant when verification is unavai
     signal.throwIfAborted();
   })).rejects.toThrow(/verification expired/);
 });
+
+it.each([['v2:', 'https://7runs-auth-sandbox.78vr48jn8m.workers.dev'], ['L2:', 'https://account.7runs.dev']])(
+  'sends a %s credential only to its issuing service', async (prefix, origin) => {
+    const secret = randomBytes(32).toString('hex');
+    await writeFile(join(profile.path, '.7runs-account', 'sandbox'), prefix + secret, { mode: 0o600 });
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+      requests.push(url);
+      expect(new Headers(options.headers).get('Authorization')).toBe('Bearer ' + secret);
+      return Response.json({ type: 'organization' });
+    });
+    await withAccountRun(async authorize => { await authorize(); });
+    expect(requests).toEqual([origin + '/api/engine/status', origin + '/api/engine/runs']);
+  },
+);

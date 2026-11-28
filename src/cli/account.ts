@@ -7,6 +7,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { UsageError } from '../errors.js';
 
 const SANDBOX = 'https://7runs-auth-sandbox.78vr48jn8m.workers.dev';
+const LIVE = 'https://account.7runs.dev';
+type Endpoint = { origin: typeof SANDBOX | typeof LIVE; token?: string };
+type Connection = Endpoint & { token: string };
 const CREDENTIAL = /^[a-f0-9]{64}$/;
 type Account = { email: string; workspace: string; type: 'personal' | 'organization' };
 type Pairing = { code: string; interval: number; expiresIn: number };
@@ -20,6 +23,7 @@ class AccountServiceError extends UsageError {
 
 function statePaths(): { directory: string; file: string } {
   const directory = join(homedir(), '.7runs-account');
+  // Keep one exclusive connection slot across CLI versions and both environments.
   return { directory, file: join(directory, 'sandbox') };
 }
 
@@ -34,7 +38,7 @@ function missing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
 }
 
-async function connection(allowLegacy = false): Promise<string | null> {
+async function connection(allowLegacy = false): Promise<Connection | null> {
   const { file, directory } = statePaths();
   try {
     await inspectDirectory(directory);
@@ -47,12 +51,15 @@ async function connection(allowLegacy = false): Promise<string | null> {
       const buffer = Buffer.alloc(68);
       const { bytesRead } = await handle.read(buffer);
       const value = buffer.subarray(0, bytesRead).toString('ascii');
-      if (value.startsWith('v2:') && CREDENTIAL.test(value.slice(3))) return value.slice(3);
+      if (CREDENTIAL.test(value.slice(3))) {
+        if (value.startsWith('v2:')) return { origin: SANDBOX, token: value.slice(3) };
+        if (value.startsWith('L2:')) return { origin: LIVE, token: value.slice(3) };
+      }
       if (CREDENTIAL.test(value) && !allowLegacy) {
         throw new UsageError('This device uses a legacy connection. Run 7runs logout and 7runs login --sandbox to reconnect.');
       }
       if (!CREDENTIAL.test(value)) throw new UsageError('The 7runs account credential file is invalid.');
-      return value;
+      return { origin: SANDBOX, token: value };
     } finally {
       await handle.close();
     }
@@ -62,29 +69,29 @@ async function connection(allowLegacy = false): Promise<string | null> {
   }
 }
 
-async function requireConnection(): Promise<string> {
+async function requireConnection(): Promise<Connection> {
   const value = await connection();
-  if (!value) throw new UsageError('Connect to the 7runs sandbox with 7runs login --sandbox.');
+  if (!value) throw new UsageError('Connect your account with 7runs login.');
   return value;
 }
 
-async function request<T>(path: string, method: Method, bearer?: string, body?: string): Promise<T> {
+async function request<T>(path: string, method: Method, target: Endpoint, body?: string): Promise<T> {
   const headers = new Headers();
-  if (bearer) headers.set('Authorization', 'Bearer ' + bearer);
+  if (target.token) headers.set('Authorization', 'Bearer ' + target.token);
   if (body !== undefined) headers.set('Content-Type', 'application/json');
   let response: Response;
   try {
-    response = await fetch(SANDBOX + '/api/engine/' + path, {
+    response = await fetch(target.origin + '/api/engine/' + path, {
       method, headers, ...(body === undefined ? {} : { body }),
       redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(8000),
     });
   } catch {
-    throw new AccountServiceError('Could not reach the 7runs sandbox account service.', 503);
+    throw new AccountServiceError('Could not reach the 7runs account service.', 503);
   }
   const result = await response.json().catch(() => null) as T | { error?: string } | null;
   if (!response.ok || result === null) {
     const error = result as { error?: string } | null;
-    throw new AccountServiceError(error?.error || 'The 7runs sandbox account service is unavailable.', response.status);
+    throw new AccountServiceError(error?.error || 'The 7runs account service is unavailable.', response.status);
   }
   return result as T;
 }
@@ -94,39 +101,40 @@ function displayAccount(account: Account): string {
 }
 
 export async function login(sandbox: boolean): Promise<void> {
-  if (!sandbox) throw new UsageError('Use 7runs login --sandbox to connect a test account.');
-  if (await connection()) throw new UsageError('A sandbox account is already connected. Run 7runs logout to change workspace.');
+  const origin = sandbox ? SANDBOX : LIVE;
+  if (await connection()) throw new UsageError('An account is already connected. Run 7runs logout to change workspace.');
   const bearer = randomBytes(32).toString('hex');
+  const target = { origin, token: bearer } as const;
   const challenge = createHash('sha256').update(bearer).digest('hex');
-  const pairing = await request<Pairing>('pair/start', 'POST', undefined, JSON.stringify({ challenge }));
+  const pairing = await request<Pairing>('pair/start', 'POST', { origin }, JSON.stringify({ challenge }));
   process.stdout.write(
     'Connected runs count toward your chosen workspace and require active coverage for organization use.\n' +
-    `Open ${SANDBOX}/, sign in, and choose Connect an engine.\n` +
+    `Open ${origin}/, sign in, and choose Connect an engine.\n` +
     `Enter this code only for a connection you started: ${pairing.code}\n`,
   );
   const deadline = performance.now() + pairing.expiresIn * 1000;
   while (performance.now() < deadline) {
     await delay(pairing.interval * 1000);
-    const result = await request<Account | { pending: true }>('pair/poll', 'POST', bearer);
+    const result = await request<Account | { pending: true }>('pair/poll', 'POST', target);
     if ('pending' in result) continue;
     const { directory, file } = statePaths();
     try {
       await mkdir(directory, { recursive: true, mode: 0o700 });
       await inspectDirectory(directory);
-      await writeFile(file, 'v2:' + bearer, { mode: 0o600, flag: 'wx' });
+      await writeFile(file, (sandbox ? 'v2:' : 'L2:') + bearer, { mode: 0o600, flag: 'wx' });
     } catch (error) {
-      await request('logout', 'POST', bearer).catch(() => undefined);
+      await request('logout', 'POST', target).catch(() => undefined);
       throw error;
     }
-    process.stdout.write('Connected to the sandbox as ' + displayAccount(result) + '\n');
+    process.stdout.write((sandbox ? 'Connected to the sandbox as ' : 'Connected as ') + displayAccount(result) + '\n');
     return;
   }
-  throw new UsageError('The connection code expired. Run 7runs login --sandbox again.');
+  throw new UsageError('The connection code expired. Run the login command again.');
 }
 
 export async function accountStatus(): Promise<void> {
   const result = await request<Account>('status', 'GET', await requireConnection());
-  process.stdout.write('Sandbox account · ' + displayAccount(result) + '\n');
+  process.stdout.write('7runs account · ' + displayAccount(result) + '\n');
 }
 
 export async function logout(): Promise<void> {
@@ -138,10 +146,10 @@ export async function logout(): Promise<void> {
     if (!(error instanceof AccountServiceError) || error.status !== 401) throw error;
   }
   await unlink(statePaths().file);
-  process.stdout.write('Sandbox account disconnected.\n');
+  process.stdout.write('7runs account disconnected.\n');
 }
 
-async function postWithRetry(path: string, bearer: string, body: string): Promise<void> {
+async function postWithRetry(path: string, bearer: Connection, body: string): Promise<void> {
   try {
     await request(path, 'POST', bearer, body);
   } catch (error) {
